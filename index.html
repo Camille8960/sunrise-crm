@@ -185,7 +185,7 @@ body[data-view="detail"] #contact-empty{display:none!important;}
 </head>
 <body data-view="list">
 <header>
-  <div class="logo"><div class="logo-dot"></div>昇揚展覽<span class="logo-sub">客戶管理系統</span></div>
+  <div class="logo"><div class="logo-dot"></div>昇揚展覽<span class="logo-sub">客戶管理系統 v1207c</span></div>
   <div class="header-right">
     <div class="hbadge" id="total-count">0 位客戶</div>
     <div class="sync-badge" id="sync-badge" onclick="openSyncPanel()">☁ 同步</div>
@@ -306,7 +306,7 @@ var edmTemplates=JSON.parse(localStorage.getItem('crm_edm_templates')||'[]');
 var activeId=null,currentFilter='all',currentExpoFilter='',scanImageData=null,importPreviewData=[],syncTimer=null;
 var edmEditingId=null,sendEdmContactId=null,sendEdmChosenId=null;
 document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click',function(){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});t.classList.add('active');document.querySelectorAll('.panel-view').forEach(function(p){p.classList.remove('show');});document.getElementById('tab-'+t.dataset.tab).classList.add('show');setView(t.dataset.tab==='contacts'?'list':'other');if(t.dataset.tab==='edm')renderEdmList();});});
-function getExpoList(){var a=contacts.map(function(c){return c.expo;}).filter(Boolean);var b=JSON.parse(localStorage.getItem('crm_expo_list')||'[]');var m=[...new Set([...b,...a])].sort();localStorage.setItem('crm_expo_list',JSON.stringify(m));return m;}
+function getExpoList(){var a=contacts.map(function(c){return c.expo;}).filter(Boolean).map(String);var b=[];try{b=(JSON.parse(localStorage.getItem('crm_expo_list')||'[]')||[]).filter(function(x){return x!=null&&x!=='';}).map(String);}catch(e){}var m=[...new Set([...b,...a])].sort();localStorage.setItem('crm_expo_list',JSON.stringify(m));return m;}
 function addExpoToList(e){if(!e)return;var l=getExpoList();if(!l.includes(e)){l.push(e);l.sort();localStorage.setItem('crm_expo_list',JSON.stringify(l));}}
 function emailState(c){if(!String(c.email||'').trim())return 'missing';var m=(c.notes||'').match(/⚠ AI 不確定欄位：([^\n]*)/);if(m&&/email/i.test(m[1]))return 'check';return '';}
 function renderList(){
@@ -320,7 +320,8 @@ function setView(v){document.body.dataset.view=v;}
 function backToList(){setView('list');var el=document.querySelector('.citem.active');window.scrollTo(0,0);if(el)el.scrollIntoView({block:'center'});}
 function selectContact(id){id=String(id);var c=contacts.find(function(x){return String(x.id)===id;});if(!c){toast('找不到這筆客戶資料，請按「同步」後再試',true);return;}activeId=id;setView('detail');window.scrollTo(0,0);var mn=document.querySelector('.main');if(mn)mn.scrollTop=0;document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});document.querySelector('[data-tab="contacts"]').classList.add('active');document.querySelectorAll('.panel-view').forEach(function(p){p.classList.remove('show');});document.getElementById('tab-contacts').classList.add('show');renderList();renderDetail(c);}
 function esc(v){return(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
-function renderDetail(c){
+function renderDetail(c){try{renderDetailInner(c);}catch(e){document.getElementById('contact-detail').innerHTML='<div class="detail-wrap"><div class="notes-card" style="border-color:var(--red)"><b>這筆資料顯示失敗</b><div style="font-size:13px;margin-top:6px">請把這段截圖給 Claude：<br><code>'+esc(String(e&&e.stack||e))+'</code></div></div></div>';}}
+function renderDetailInner(c){if(!Array.isArray(c.edmLog))c.edmLog=[];
   document.getElementById('contact-empty').style.display='none';
   var expoList=getExpoList();
   var edmCount=edmTemplates.length;
