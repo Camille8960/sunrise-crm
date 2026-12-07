@@ -173,7 +173,9 @@ header{padding:0 12px;}.logo{font-size:16px;white-space:nowrap;}.logo-sub{displa
 .app{height:auto;min-height:calc(100vh - 97px);}
 .sidebar{max-height:none;border-bottom:none;}
 .contact-list{overflow:visible;flex:none;}
-.export-bar{position:sticky;bottom:0;background:var(--surface);z-index:5;}
+.export-bar{position:fixed;left:0;right:0;bottom:0;background:var(--surface);z-index:50;box-shadow:0 -2px 10px rgba(0,0,0,.06);padding-bottom:calc(10px + env(safe-area-inset-bottom));}
+body[data-view="list"] .sidebar{padding-bottom:70px;}
+body[data-view="detail"] .export-bar,body[data-view="other"] .export-bar{display:none;}
 body[data-view="list"] .main{display:none;}
 body[data-view="detail"] .sidebar,body[data-view="other"] .sidebar{display:none;}
 .m-back{display:block;}
@@ -299,14 +301,14 @@ body[data-view="detail"] #contact-empty{display:none!important;}
 <script>
 var GAS_URL='https://script.google.com/macros/s/AKfycbw5Qim2jJ1k40I8xBd3X1kXmgW_n8APQuX0ihdS4UUVXDABIYHWSFRjj7shA3Xx88d8sA/exec';
 var ANTHROPIC_API='https://api.anthropic.com/v1/messages';
-var contacts=JSON.parse(localStorage.getItem('crm_v4')||'[]');
+var contacts=JSON.parse(localStorage.getItem('crm_v4')||'[]');function normContacts(){contacts.forEach(function(c){c.id=String(c.id);['name','title','company','email','phone','country','product','expo','notes'].forEach(function(k){if(c[k]!=null&&typeof c[k]!=='string')c[k]=String(c[k]);});});}normContacts();
 var edmTemplates=JSON.parse(localStorage.getItem('crm_edm_templates')||'[]');
 var activeId=null,currentFilter='all',currentExpoFilter='',scanImageData=null,importPreviewData=[],syncTimer=null;
 var edmEditingId=null,sendEdmContactId=null,sendEdmChosenId=null;
 document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click',function(){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});t.classList.add('active');document.querySelectorAll('.panel-view').forEach(function(p){p.classList.remove('show');});document.getElementById('tab-'+t.dataset.tab).classList.add('show');setView(t.dataset.tab==='contacts'?'list':'other');if(t.dataset.tab==='edm')renderEdmList();});});
 function getExpoList(){var a=contacts.map(function(c){return c.expo;}).filter(Boolean);var b=JSON.parse(localStorage.getItem('crm_expo_list')||'[]');var m=[...new Set([...b,...a])].sort();localStorage.setItem('crm_expo_list',JSON.stringify(m));return m;}
 function addExpoToList(e){if(!e)return;var l=getExpoList();if(!l.includes(e)){l.push(e);l.sort();localStorage.setItem('crm_expo_list',JSON.stringify(l));}}
-function emailState(c){if(!(c.email||'').trim())return 'missing';var m=(c.notes||'').match(/⚠ AI 不確定欄位：([^\n]*)/);if(m&&/email/i.test(m[1]))return 'check';return '';}
+function emailState(c){if(!String(c.email||'').trim())return 'missing';var m=(c.notes||'').match(/⚠ AI 不確定欄位：([^\n]*)/);if(m&&/email/i.test(m[1]))return 'check';return '';}
 function renderList(){
   var q=document.getElementById('search-input').value.toLowerCase();
   var filtered=contacts.filter(function(c){return(!q||[c.name,c.company,c.email,c.expo].join(' ').toLowerCase().includes(q))&&(currentFilter==='all'||c.status===currentFilter||(currentFilter==='sent'&&c.edmSent)||(currentFilter==='noemail'&&emailState(c)))&&(!currentExpoFilter||c.expo===currentExpoFilter);});
@@ -316,7 +318,7 @@ function renderList(){
 }
 function setView(v){document.body.dataset.view=v;}
 function backToList(){setView('list');var el=document.querySelector('.citem.active');window.scrollTo(0,0);if(el)el.scrollIntoView({block:'center'});}
-function selectContact(id){activeId=id;setView('detail');window.scrollTo(0,0);var mn=document.querySelector('.main');if(mn)mn.scrollTop=0;var c=contacts.find(function(x){return x.id===id;});if(!c)return;document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});document.querySelector('[data-tab="contacts"]').classList.add('active');document.querySelectorAll('.panel-view').forEach(function(p){p.classList.remove('show');});document.getElementById('tab-contacts').classList.add('show');renderList();renderDetail(c);}
+function selectContact(id){id=String(id);var c=contacts.find(function(x){return String(x.id)===id;});if(!c){toast('找不到這筆客戶資料，請按「同步」後再試',true);return;}activeId=id;setView('detail');window.scrollTo(0,0);var mn=document.querySelector('.main');if(mn)mn.scrollTop=0;document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});document.querySelector('[data-tab="contacts"]').classList.add('active');document.querySelectorAll('.panel-view').forEach(function(p){p.classList.remove('show');});document.getElementById('tab-contacts').classList.add('show');renderList();renderDetail(c);}
 function esc(v){return(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
 function renderDetail(c){
   document.getElementById('contact-empty').style.display='none';
@@ -351,7 +353,7 @@ async function syncToSheet(){updateSyncBadge('syncing');try{try{await loadFromSh
 async function syncEdmToSheet(){try{var res=await fetch(GAS_URL,{method:'POST',body:JSON.stringify({action:'syncEdm',templates:edmTemplates})});var data=await res.json();if(!data.ok)throw new Error();}catch(e){throw e;}}
 async function syncAll(){updateSyncBadge('syncing');document.getElementById('sync-status').textContent='上傳中…';try{await syncToSheet();await syncEdmToSheet();updateSyncBadge('synced');document.getElementById('sync-status').textContent='✓ 上傳完成（客戶＋EDM版本）';toast('已上傳到 Google Sheets ✓');}catch(e){updateSyncBadge('error');document.getElementById('sync-status').textContent='✕ 上傳失敗';toast('上傳失敗',true);}}
 async function loadAll(){showOverlay('載入中…');try{await loadFromSheet();await loadEdmFromSheet();hideOverlay();document.getElementById('sync-status').textContent='✓ 載入完成（客戶＋EDM版本）';toast('載入完成 ✓');}catch(e){hideOverlay();document.getElementById('sync-status').textContent='✕ 載入失敗';toast('載入失敗',true);}}
-async function loadFromSheet(){var res=await fetch(GAS_URL);var data=await res.json();if(!data.ok||!data.rows||data.rows.length<2){return;}var h=data.rows[0];var idx=function(n){return h.indexOf(n);};var nc=data.rows.slice(1).filter(function(r){return r.length>1&&r[idx('id')];}).map(function(r){return{id:r[idx('id')]||Date.now().toString()+Math.random().toString(36).slice(2,5),name:r[idx('姓名')]||'',title:r[idx('職稱')]||'',company:r[idx('公司')]||'',email:r[idx('Email')]||'',phone:r[idx('電話')]||'',country:r[idx('國家')]||'',product:r[idx('產品')]||'',expo:r[idx('展覽來源')]||'',status:r[idx('狀態')]||'new',edmSent:r[idx('已發EDM')]==='是',notes:r[idx('備註')]||'',created:Date.now(),edmLog:[]};});var sids=new Set(nc.map(function(c){return c.id;}));contacts=[...nc,...contacts.filter(function(c){return !sids.has(c.id);})];save();renderList();updateSyncBadge('synced');}
+async function loadFromSheet(){var res=await fetch(GAS_URL);var data=await res.json();if(!data.ok||!data.rows||data.rows.length<2){return;}var h=data.rows[0];var idx=function(n){return h.indexOf(n);};var nc=data.rows.slice(1).filter(function(r){return r.length>1&&r[idx('id')];}).map(function(r){return{id:r[idx('id')]||Date.now().toString()+Math.random().toString(36).slice(2,5),name:r[idx('姓名')]||'',title:r[idx('職稱')]||'',company:r[idx('公司')]||'',email:r[idx('Email')]||'',phone:r[idx('電話')]||'',country:r[idx('國家')]||'',product:r[idx('產品')]||'',expo:r[idx('展覽來源')]||'',status:r[idx('狀態')]||'new',edmSent:r[idx('已發EDM')]==='是',notes:r[idx('備註')]||'',created:Date.now(),edmLog:[]};});var sids=new Set(nc.map(function(c){return c.id;}));nc.forEach(function(c){c.id=String(c.id);});sids=new Set(nc.map(function(c){return c.id;}));contacts=[...nc,...contacts.filter(function(c){return !sids.has(String(c.id));})];normContacts();save();renderList();updateSyncBadge('synced');}
 async function loadEdmFromSheet(){var res=await fetch(GAS_URL,{method:'POST',body:JSON.stringify({action:'loadEdm'})});var data=await res.json();if(!data.ok||!data.templates)return;if(data.templates.length===0)return;edmTemplates=data.templates;saveEdmTemplates();renderEdmList();}
 function updateSyncBadge(state){var b=document.getElementById('sync-badge');b.className='sync-badge';if(state==='syncing'){b.textContent='↻ 同步中…';}else if(state==='synced'){b.className='sync-badge synced';b.textContent='✓ 已同步';}else if(state==='error'){b.className='sync-badge error';b.textContent='✕ 失敗';}else{b.textContent='☁ 同步';}}
 function openSyncPanel(){document.getElementById('modal-sync').classList.add('show');}
