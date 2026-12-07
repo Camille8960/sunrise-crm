@@ -117,6 +117,9 @@ header{background:linear-gradient(135deg,#c0392b 0%,#96281b 40%,#4a1a6b 100%);pa
 .edm-select-name{font-size:14px;font-weight:700;color:var(--forest);margin-bottom:3px;}
 .edm-select-desc{font-size:11px;color:var(--text-muted);}
 .scan-wrap{padding:28px;max-width:740px;}
+.scan-thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:13px;}.scan-thumb{position:relative;width:92px;height:92px;border-radius:8px;overflow:hidden;border:1px solid var(--border);box-shadow:var(--shadow);}.scan-thumb img{width:100%;height:100%;object-fit:cover;}.scan-thumb button{position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:20px;cursor:pointer;padding:0;}
+.scan-opts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:13px;}@media(max-width:600px){.scan-opts{grid-template-columns:1fr;}}
+.scan-tbl{width:100%;border-collapse:collapse;font-size:13px;background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;}.scan-tbl th{background:var(--surface2);text-align:left;padding:8px;font-size:11px;color:var(--text-dim);font-weight:600;}.scan-tbl td{padding:8px;border-top:1px solid var(--border);vertical-align:top;word-break:break-all;}.scan-tbl tr.clickable{cursor:pointer;}.scan-tbl tr.clickable:hover td{background:var(--surface2);}.scan-warn{color:#b26a00;font-size:11px;}.scan-sum{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;}.scan-sum div{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:8px 12px;font-size:12px;color:var(--text-muted);}.scan-sum b{font-size:18px;color:var(--forest);display:block;}
 .panel-title{font-family:'Playfair Display',serif;font-size:21px;font-weight:600;color:var(--forest);margin-bottom:5px;}
 .panel-sub{font-size:13px;color:var(--text-muted);margin-bottom:22px;}
 .upload-row{display:flex;gap:12px;margin-bottom:14px;}
@@ -207,20 +210,25 @@ header{background:linear-gradient(135deg,#c0392b 0%,#96281b 40%,#4a1a6b 100%);pa
     <div id="tab-scan" class="panel-view">
       <div class="scan-wrap">
         <div class="panel-title">掃描展位 · 名片</div>
-        <div class="panel-sub">名片直接辨識建檔；展位看板透過 Hunter 查詢聯絡人</div>
+        <div class="panel-sub">名片排好一次拍（建議每張照片 8–10 張），可一次選多張照片，AI 會逐張辨識、建檔並加入 Brevo 名單；展位看板照片則透過 Hunter 查詢聯絡人</div>
         <div class="upload-row">
           <div class="upload-zone" id="scan-zone-camera">
             <input type="file" id="scan-input-camera" accept="image/*" capture="environment">
             <div class="upload-icon">📷</div>
-            <div class="upload-label">拍照<br><span>直接開啟相機</span></div>
+            <div class="upload-label">拍照<br><span>可連拍多張，會逐張加入</span></div>
           </div>
           <div class="upload-zone" id="scan-zone-gallery">
-            <input type="file" id="scan-input-gallery" accept="image/*">
+            <input type="file" id="scan-input-gallery" accept="image/*" multiple>
             <div class="upload-icon">🖼️</div>
-            <div class="upload-label">從相簿選擇<br><span>選擇已拍好的照片</span></div>
+            <div class="upload-label">從相簿選擇<br><span>可一次選多張照片</span></div>
           </div>
         </div>
         <img id="scan-preview" alt="預覽">
+        <div id="scan-thumbs" class="scan-thumbs"></div>
+        <div class="scan-opts">
+          <div><div class="edm-field-label">這批名片是什麼展？<span style="color:var(--red)">*</span></div><input id="scan-expo" class="brevo-field" list="scan-expo-list" placeholder="例：AI EXPO KOREA 2027" autocomplete="off" style="width:100%"><datalist id="scan-expo-list"></datalist></div>
+          <div><div class="edm-field-label">加入 Brevo 名單</div><select id="scan-brevo-list" class="brevo-field" style="width:100%" onchange="onScanListChange()"><option value="">（載入名單中…）</option></select><input id="scan-brevo-newlist" class="brevo-field" placeholder="新名單名稱，例：AI EXPO KOREA 2027 名片" style="width:100%;margin-top:7px;display:none"><div id="scan-brevo-hint" style="font-size:11px;color:var(--text-dim);margin-top:4px"></div></div>
+        </div>
         <button class="btn-primary" id="btn-extract" disabled>AI 辨識 · 建檔</button>
         <div class="companies-area" id="companies-area"></div>
       </div>
@@ -332,12 +340,25 @@ function closeSyncPanel(){document.getElementById('modal-sync').classList.remove
 var scanPreview=document.getElementById('scan-preview'),btnExtract=document.getElementById('btn-extract');
 var scanZoneCamera=document.getElementById('scan-zone-camera'),scanZoneGallery=document.getElementById('scan-zone-gallery');
 var scanInputCamera=document.getElementById('scan-input-camera'),scanInputGallery=document.getElementById('scan-input-gallery');
-function handleScanFile(f){if(!f)return;var r=new FileReader();r.onload=function(ev){scanImageData=ev.target.result;scanPreview.src=scanImageData;scanPreview.style.display='block';btnExtract.disabled=false;};r.readAsDataURL(f);}
-scanInputCamera.addEventListener('change',function(e){handleScanFile(e.target.files[0]);});
-scanInputGallery.addEventListener('change',function(e){handleScanFile(e.target.files[0]);});
+var scanImages=[];
+function resizeImage(f){return new Promise(function(resolve,reject){var r=new FileReader();r.onerror=reject;r.onload=function(ev){var im=new Image();im.onerror=reject;im.onload=function(){var max=2400,w=im.width,h=im.height,sc=Math.min(1,max/Math.max(w,h));var cv=document.createElement('canvas');cv.width=Math.round(w*sc);cv.height=Math.round(h*sc);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);var q=0.9,d=cv.toDataURL('image/jpeg',q);while(d.length>6.5e6&&q>0.5){q-=0.1;d=cv.toDataURL('image/jpeg',q);}resolve(d);};im.src=ev.target.result;};r.readAsDataURL(f);});}
+async function addScanFiles(files){var list=Array.prototype.filter.call(files||[],function(f){return f&&f.type&&f.type.startsWith('image/');});if(!list.length)return;showOverlay('讀取照片中…');try{for(var i=0;i<list.length;i++){scanImages.push(await resizeImage(list[i]));}}catch(e){toast('有照片讀取失敗',true);}hideOverlay();renderScanThumbs();}
+function renderScanThumbs(){document.getElementById('scan-thumbs').innerHTML=scanImages.map(function(d,i){return '<div class="scan-thumb"><img src="'+d+'"><button onclick="removeScanImage('+i+')" title="移除">×</button></div>';}).join('');btnExtract.disabled=!scanImages.length;btnExtract.textContent=scanImages.length?'AI 辨識 · 建檔（'+scanImages.length+' 張照片）':'AI 辨識 · 建檔';scanImageData=scanImages[0]||null;}
+function removeScanImage(i){scanImages.splice(i,1);renderScanThumbs();}
+scanInputCamera.addEventListener('change',function(e){addScanFiles(e.target.files);e.target.value='';});
+scanInputGallery.addEventListener('change',function(e){addScanFiles(e.target.files);e.target.value='';});
 scanZoneGallery.addEventListener('dragover',function(e){e.preventDefault();scanZoneGallery.classList.add('drag');});
 scanZoneGallery.addEventListener('dragleave',function(){scanZoneGallery.classList.remove('drag');});
-scanZoneGallery.addEventListener('drop',function(e){e.preventDefault();scanZoneGallery.classList.remove('drag');var f=e.dataTransfer.files[0];if(!f||!f.type.startsWith('image/'))return;handleScanFile(f);});
+scanZoneGallery.addEventListener('drop',function(e){e.preventDefault();scanZoneGallery.classList.remove('drag');addScanFiles(e.dataTransfer.files);});
+/* ---- Brevo helpers ---- */
+var BREVO_PROXY='https://sunrise-proxy.twcchen.workers.dev';
+function getBrevoKey(){var bs=JSON.parse(localStorage.getItem('crm_brevo_settings')||'{}');return bs.apiKey||localStorage.getItem('hb_brevo_key')||'';}
+async function brevoFetch(path,method,body){var key=getBrevoKey();if(!key)throw new Error('no_brevo_key');var opt={method:method||'GET',headers:{'api-key':key,'accept':'application/json'}};if(body){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body);}var res;try{res=await fetch('https://api.brevo.com/v3/'+path,opt);}catch(e){res=await fetch(BREVO_PROXY+'/brevo?path='+encodeURIComponent(path),opt);}var txt=await res.text();var data=null;try{data=txt?JSON.parse(txt):null;}catch(e){}if(!res.ok){throw new Error((data&&data.message)||('HTTP '+res.status));}return data;}
+async function loadScanBrevoLists(){var sel=document.getElementById('scan-brevo-list'),hint=document.getElementById('scan-brevo-hint');var last=localStorage.getItem('crm_scan_brevo_list')||'';var base='<option value="">不加入 Brevo（只存 CRM）</option>';if(!getBrevoKey()){sel.innerHTML=base;hint.innerHTML='尚未設定 Brevo API Key（到客戶頁「📧 發送 EDM」→ Brevo 發送設定 填一次即可）';return;}try{var all=[],off=0;while(true){var d=await brevoFetch('contacts/lists?limit=50&offset='+off+'&sort=desc');var ls=(d&&d.lists)||[];all=all.concat(ls);if(ls.length<50||all.length>=500)break;off+=50;}sel.innerHTML=base+all.map(function(l){return '<option value="'+l.id+'"'+(String(l.id)===last?' selected':'')+'>'+esc(l.name)+'（'+(l.uniqueSubscribers!=null?l.uniqueSubscribers:(l.totalSubscribers||0))+' 人）</option>';}).join('')+'<option value="__new__">＋ 新增名單…</option>';hint.textContent='讀完會自動加入這個名單；退訂或被封鎖的 Email 不會被重新啟用';}catch(e){sel.innerHTML=base+'<option value="__new__">＋ 新增名單…</option>';hint.textContent='讀不到 Brevo 名單：'+e.message;}onScanListChange();}
+function onScanListChange(){var v=document.getElementById('scan-brevo-list').value;document.getElementById('scan-brevo-newlist').style.display=v==='__new__'?'block':'none';if(v&&v!=='__new__')localStorage.setItem('crm_scan_brevo_list',v);}
+async function resolveScanListId(){var v=document.getElementById('scan-brevo-list').value;if(!v)return null;if(v!=='__new__')return parseInt(v,10);var name=document.getElementById('scan-brevo-newlist').value.trim();if(!name)throw new Error('請填寫新名單名稱');var f=await brevoFetch('contacts/folders?limit=10&offset=0');var folders=(f&&f.folders)||[];var folderId=folders.length?folders[0].id:(await brevoFetch('contacts/folders','POST',{name:'CRM 名片'})).id;var created=await brevoFetch('contacts/lists','POST',{name:name,folderId:folderId});localStorage.setItem('crm_scan_brevo_list',String(created.id));return created.id;}
+function refreshScanExpoList(){var dl=document.getElementById('scan-expo-list');if(dl)dl.innerHTML=getExpoList().map(function(e){return '<option value="'+esc(e)+'">';}).join('');}
+document.querySelector('[data-tab="scan"]').addEventListener('click',function(){refreshScanExpoList();var ex=document.getElementById('scan-expo');if(!ex.value)ex.value=localStorage.getItem('crm_scan_last_expo')||'';loadScanBrevoLists();});
 function getKeys(){return{hunter:localStorage.getItem('crm_hunter_key')||'',anthropic:localStorage.getItem('crm_anthropic_key')||''};}
 function keysOK(){return!!getKeys().anthropic;}
 async function callAI(messages,maxTokens){
@@ -347,23 +368,46 @@ async function callAI(messages,maxTokens){
   if(data.error){if(data.error.type==='authentication_error'){toast('API Key 無效',true);throw new Error('auth_error');}throw new Error(data.error.message);}
   return data.content.map(function(x){return x.text||'';}).join('').replace(/```json|```/g,'').trim();
 }
+var CARD_PROMPT='這張照片裡可能有一張或多張名片（也可能是展位看板/展商列表）。\n如果是名片：逐張辨識每一張名片，只回傳JSON：{"type":"cards","cards":[{"name":"中文姓名","name_en":"英文姓名","title":"職稱","company":"公司","company_en":"英文公司名","email":"email","phone":"市話","mobile":"手機","country":"國家","website":"網址","wechat":"微信","product":"依公司推測的產品類別，繁中30字內","uncertain":["看不清楚或不確定的欄位名稱，例如 email"]}]}\n規則：每張名片一筆，不要漏掉照片邊緣的名片；同一人的正反面（如中文面與英文面）合併成一筆；email 和電話逐字照抄，不要猜，看不清楚就照最可能的寫並把欄位放進 uncertain；找不到的欄位填空字串。\n如果不是名片而是展位看板或展商列表，只回傳：{"type":"booth"}';
+function parseJSONLoose(t){try{return JSON.parse(t);}catch(e){var m=t.match(/\{[\s\S]*\}/);if(m)return JSON.parse(m[0]);throw e;}}
 btnExtract.addEventListener('click',async function(){
-  if(!scanImageData)return;if(!keysOK()){toast('請先設定 Anthropic API Key',true);openSettings();return;}
-  showOverlay('AI 辨識中…');var base64=scanImageData.split(',')[1];var mtype=scanImageData.split(';')[0].split(':')[1];var img=[{type:'image',source:{type:'base64',media_type:mtype,data:base64}}];
+  if(!scanImages.length)return;if(!keysOK()){toast('請先設定 Anthropic API Key',true);openSettings();return;}
+  var expoEl=document.getElementById('scan-expo');var expo=expoEl.value.trim();if(!expo){toast('請先填這批名片是什麼展',true);expoEl.focus();expoEl.style.borderColor='var(--red)';return;}expoEl.style.borderColor='';addExpoToList(expo);localStorage.setItem('crm_scan_last_expo',expo);var listId=null;try{listId=await resolveScanListId();}catch(e){toast(e.message==='no_brevo_key'?'請先設定 Brevo API Key':('建立 Brevo 名單失敗：'+e.message),true);return;}
+  
+  var cards=[],booths=[],failed=0,total=scanImages.length;
   try{
-    var dt=await callAI([{role:'user',content:[...img,{type:'text',text:'Is this a business card? Reply only: {"type":"business_card"} or {"type":"booth"}'}]}],60);
-    var t='booth';try{t=JSON.parse(dt).type;}catch(ex){}
-    if(t==='business_card'){
-      showOverlay('辨識名片資料中…');
-      var ct=await callAI([{role:'user',content:[...img,{type:'text',text:'辨識名片所有資訊，只回傳JSON：{"name":"姓名","name_en":"英文姓名","title":"職稱","company":"公司","company_en":"英文公司","email":"email","phone":"電話","mobile":"手機","country":"國家","wechat":"微信"}，找不到填空字串。'}]}],800);
-      hideOverlay();renderCardResult(JSON.parse(ct));
-    }else{
-      showOverlay('辨識展商列表中…');
-      var lt=await callAI([{role:'user',content:[...img,{type:'text',text:'辨識圖片中所有公司名稱，只回傳JSON陣列：[{"name":"公司英文名","name_zh":"中文名（若無填空字串）","domain":"推測網域如company.com（若無法推測填空字串）"}]'}]}],4000);
-      hideOverlay();renderCompanyCards(JSON.parse(lt));
+    for(var i=0;i<total;i++){
+      showOverlay('AI 辨識中… 第 '+(i+1)+'/'+total+' 張照片');
+      var d=scanImages[i];var img={type:'image',source:{type:'base64',media_type:d.split(';')[0].split(':')[1],data:d.split(',')[1]}};
+      try{var r=parseJSONLoose(await callAI([{role:'user',content:[img,{type:'text',text:CARD_PROMPT}]}],8000));if(r.type==='booth')booths.push(d);else(r.cards||[]).forEach(function(c){c._photo=i+1;cards.push(c);});}
+      catch(e){if(['auth_error','no_key'].includes(e.message))throw e;failed++;}
     }
+    if(!cards.length&&booths.length===1&&total===1){scanImageData=booths[0];await runBoothFlow(booths[0]);return;}
+    var results=[];var known={};contacts.forEach(function(c){if(c.email)known[c.email.trim().toLowerCase()]=c;else if(c.name||c.company)known[('n:'+(c.name||'')+'|'+(c.company||'')).toLowerCase().replace(/\s+/g,'')]=c;});
+    for(var j=0;j<cards.length;j++){
+      var info=cards[j];var email=(info.email||'').trim();var key=email?email.toLowerCase():('n:'+((info.name||info.name_en||'')+'|'+(info.company||info.company_en||'')).toLowerCase().replace(/\s+/g,''));if(key==='n:|')key='';var row={info:info,status:'',brevo:'',id:null};
+      if(key&&known[key]){row.status='重複（CRM 已有）';row.id=known[key].id;if(expo&&!known[key].expo)known[key].expo=expo;}
+      else{var unc=(info.uncertain||[]).filter(Boolean);var notes=[info.wechat?'微信：'+info.wechat:'',info.website?'網址：'+info.website:'',(info.mobile&&info.phone)?'市話：'+info.phone:'',unc.length?'⚠ AI 不確定欄位：'+unc.join('、'):''].filter(Boolean).join('\n');
+        var c={id:Date.now().toString()+Math.random().toString(36).slice(2,5),name:info.name||info.name_en||'',title:info.title||'',company:info.company||info.company_en||'',email:email,phone:info.mobile||info.phone||'',country:info.country||'',product:info.product||'',expo:expo,notes:notes,status:'new',edmSent:false,edmLog:[],created:Date.now()};
+        contacts.unshift(c);if(key)known[key]=c;row.status='新增';row.id=c.id;}
+      results.push(row);
+    }
+    save();renderList();
+    if(listId){for(var k=0;k<results.length;k++){var rw=results[k],inf=rw.info,em=(inf.email||'').trim();if(!em){rw.brevo='無 Email，未加入';continue;}showOverlay('加入 Brevo 名單… '+(k+1)+'/'+results.length);var en=(inf.name_en||'').trim().split(/\s+/);var attrs={FIRSTNAME:inf.name_en?en[0]:(inf.name||''),LASTNAME:inf.name_en?en.slice(1).join(' '):'',COMPANY:inf.company_en||inf.company||'',JOB_TITLE:inf.title||''};
+      try{await brevoFetch('contacts','POST',{email:em,attributes:attrs,listIds:[listId],updateEnabled:true});rw.brevo='✓ 已加入';}catch(e){try{await brevoFetch('contacts','POST',{email:em,listIds:[listId],updateEnabled:true});rw.brevo='✓ 已加入（未帶公司欄位）';}catch(e2){rw.brevo='✕ '+e2.message;}}
+      await new Promise(function(x){setTimeout(x,150);});}}
+    hideOverlay();debouncedSync();
+    scanImages=[];renderScanThumbs();
+    renderBatchResult(results,{photos:total,failed:failed,booths:booths.length,listId:listId});
+    toast('完成：辨識 '+results.length+' 張名片');
   }catch(e){hideOverlay();if(!['auth_error','no_key'].includes(e.message))toast('辨識失敗，請重試',true);}
 });
+async function runBoothFlow(d){var img=[{type:'image',source:{type:'base64',media_type:d.split(';')[0].split(':')[1],data:d.split(',')[1]}}];showOverlay('辨識展商列表中…');try{var lt=await callAI([{role:'user',content:[...img,{type:'text',text:'辨識圖片中所有公司名稱，只回傳JSON陣列：[{"name":"公司英文名","name_zh":"中文名（若無填空字串）","domain":"推測網域如company.com（若無法推測填空字串）"}]'}]}],4000);hideOverlay();renderCompanyCards(JSON.parse(lt));}catch(e){hideOverlay();toast('辨識失敗，請重試',true);}}
+function renderBatchResult(rows,m){var nNew=rows.filter(function(r){return r.status==='新增';}).length,nDup=rows.length-nNew,nB=rows.filter(function(r){return r.brevo.indexOf('✓')===0;}).length,nUnc=rows.filter(function(r){return(r.info.uncertain||[]).length;}).length;
+  var sum='<div class="scan-sum"><div><b>'+rows.length+'</b>辨識名片</div><div><b>'+nNew+'</b>新增客戶</div><div><b>'+nDup+'</b>CRM 已有</div>'+(m.listId?'<div><b>'+nB+'</b>加入 Brevo</div>':'')+'<div><b style="color:#b26a00">'+nUnc+'</b>需要看一眼</div></div>';
+  var warn=[m.failed?m.failed+' 張照片辨識失敗，請重拍再傳':'',m.booths?m.booths+' 張照片是展位看板，未處理（請單獨上傳一張走 Hunter 查詢）':''].filter(Boolean).map(function(t){return '<div class="scan-warn" style="margin-bottom:6px">⚠ '+t+'</div>';}).join('');
+  var tbl='<table class="scan-tbl"><tr><th>照片</th><th>姓名 / 公司</th><th>Email</th><th>CRM</th>'+(m.listId?'<th>Brevo</th>':'')+'</tr>'+rows.map(function(r){var i=r.info,u=(i.uncertain||[]);return '<tr class="clickable" onclick="selectContact(\''+r.id+'\')"><td>#'+i._photo+'</td><td><b>'+esc(i.name||i.name_en||'（未辨識）')+'</b><br><span style="color:var(--text-muted)">'+esc(i.company||i.company_en||'')+'</span>'+(u.length?'<div class="scan-warn">⚠ 請確認：'+esc(u.join('、'))+'</div>':'')+'</td><td>'+esc(i.email||'—')+'</td><td>'+r.status+'</td>'+(m.listId?'<td>'+esc(r.brevo)+'</td>':'')+'</tr>';}).join('')+'</table><div style="font-size:11px;color:var(--text-dim);margin-top:6px">點任一列可開啟客戶檔案修改</div>';
+  document.getElementById('companies-area').innerHTML=sum+warn+(rows.length?tbl:'<div style="color:var(--text-muted);font-size:14px">沒有辨識到名片</div>');}
 function renderCardResult(info){var enc=encodeURIComponent(JSON.stringify(info));document.getElementById('companies-area').innerHTML='<div class="co-card" style="border-color:var(--forest3)"><div style="display:flex;align-items:center;gap:12px;margin-bottom:15px"><div style="width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,#c0392b,#4a1a6b);display:flex;align-items:center;justify-content:center;font-size:19px;color:#f5e6ff">'+(info.name||info.name_en||'?')[0]+'</div><div><div style="font-size:16px;font-weight:700">'+(info.name||info.name_en||'（未辨識）')+'</div><div style="font-size:13px;color:var(--text-muted)">'+(info.title&&info.company?info.title+' · '+info.company:(info.title||info.company||''))+'</div></div></div>'+(info.email?'<div style="background:var(--surface2);border-radius:8px;padding:10px;border:1px solid var(--border);margin-bottom:8px"><div style="font-size:10px;color:var(--text-dim);font-family:\'DM Mono\',monospace;margin-bottom:3px">Email</div><div style="font-size:13px;color:var(--blue)">'+info.email+'</div></div>':'')+
 (info.phone?'<div style="background:var(--surface2);border-radius:8px;padding:10px;border:1px solid var(--border);margin-bottom:8px"><div style="font-size:10px;color:var(--text-dim);font-family:\'DM Mono\',monospace;margin-bottom:3px">電話</div><div style="font-size:13px">'+info.phone+'</div></div>':'')+'<button class="btn-primary" onclick="saveCard(\''+enc+'\')">＋ 建立客戶檔案</button></div>';}
 function saveCard(enc){var info=JSON.parse(decodeURIComponent(enc));var c={id:Date.now().toString()+Math.random().toString(36).slice(2,5),name:info.name||info.name_en||'',title:info.title||'',company:info.company||info.company_en||'',email:info.email||'',phone:info.mobile||info.phone||'',country:info.country||'',product:'',expo:'',notes:info.wechat?'微信：'+info.wechat:'',status:'new',edmSent:false,edmLog:[],created:Date.now()};contacts.unshift(c);save();renderList();toast((c.name||'客戶')+' 已建入 CRM');selectContact(c.id);debouncedSync();}
