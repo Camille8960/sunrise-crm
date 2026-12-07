@@ -5,6 +5,7 @@
 //  3. 手機上改的資料以「更新時間」較新的為準，不會被舊資料蓋掉
 //  4. 刪除的客戶會真的從表格移除，不會再被加回來
 //  5. 建檔時間保留原本的，不會每次同步都被改掉
+//  7. 刪除紀錄存在後端，手機與電腦都會跟著刪，不會被加回來
 //  6. 保留 O 欄（BrevoSync.gs 寫的 Brevo 同步狀態），同步時不會被清掉
 
 const SHEET_NAME = '工作表1';
@@ -36,6 +37,13 @@ function fixCreated_(v) {
   return s;
 }
 
+function getDeletedIds_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('DELETED_IDS') || '[]'); } catch (e) { return []; }
+}
+function saveDeletedIds_(ids) {
+  PropertiesService.getScriptProperties().setProperty('DELETED_IDS', JSON.stringify(ids.slice(-3000)));
+}
+
 function doPost(e) {
   const data = JSON.parse(e.postData.contents);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -63,9 +71,10 @@ function doPost(e) {
         if (!old || Number(row[13] || 0) >= Number(old[13] || 0)) existing[id] = row;
       });
 
-      // 刪除
+      // 刪除：記在後端，之後任何一台裝置再送上來都不會被加回去
       const deleted = {};
-      (data.deletedIds || []).forEach(function (id) { deleted[str_(id)] = true; delete existing[str_(id)]; });
+      getDeletedIds_().concat(data.deletedIds || []).forEach(function (id) { deleted[str_(id)] = true; delete existing[str_(id)]; });
+      saveDeletedIds_(Object.keys(deleted));
 
       // 新增／更新：較新的（更新時間較大）才覆蓋
       (data.contacts || []).forEach(function (c) {
@@ -129,5 +138,5 @@ function doGet(e) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAME);
   const rows = sheet.getDataRange().getDisplayValues();   // 一律回傳文字，id 不會變成數字
-  return json_({ ok: true, rows: rows });
+  return json_({ ok: true, rows: rows, deletedIds: getDeletedIds_() });
 }
