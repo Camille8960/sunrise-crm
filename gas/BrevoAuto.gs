@@ -87,7 +87,9 @@ function syncNewContactsToBrevo(maxPerRun) {
     try {
       const listId = brevoAutoListId_(listName, lists, props);
       const attrs = {};
+      // 沒有人名就用公司名，Brevo 清單才看得出是哪家公司
       if (rows[r][iName]) attrs.FIRSTNAME = rows[r][iName];
+      else if (rows[r][iCo]) attrs.FIRSTNAME = rows[r][iCo];
       if (rows[r][iCo]) attrs.COMPANY_NAME = rows[r][iCo];
       let res = brevoApi_('contacts', 'post', { email: email, attributes: attrs, listIds: [listId] });
       if (res.code === 201 || res.code === 204) { created++; }
@@ -111,4 +113,36 @@ function syncNewContactsToBrevo(maxPerRun) {
 // 大量補匯（例如一次匯入整份展商名單）：在編輯器選這個執行，最多跑 5 分鐘，沒跑完再按一次
 function brevoBackfillAll() {
   return syncNewContactsToBrevo(5000);
+}
+
+// 一次性修正：Brevo 裡姓名空白的聯絡人，用 CRM 的公司名補上（只補空白的，不蓋掉已有姓名）
+// 在編輯器選這個執行，最多跑 5 分鐘，沒跑完再按一次
+function brevoFillNamesFromCompany() {
+  const props = PropertiesService.getScriptProperties();
+  const doneKey = 'BREVO_FILLNAME_DONE';
+  const done = JSON.parse(props.getProperty(doneKey) || '{}');
+  const rows = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('工作表1').getDataRange().getDisplayValues();
+  const h = rows[0];
+  const iEmail = h.indexOf('Email'), iName = h.indexOf('姓名'), iCo = h.indexOf('公司');
+  const t0 = Date.now();
+  let fixed = 0, skipped = 0, failed = 0, left = 0;
+  for (let r = 1; r < rows.length; r++) {
+    const email = String(rows[r][iEmail] || '').trim().toLowerCase();
+    const co = String(rows[r][iCo] || '').trim();
+    if (!email || email.indexOf('@') < 1 || !co || rows[r][iName] || done[email]) continue;
+    if (Date.now() - t0 > 300000) { left++; continue; }
+    try {
+      const g = brevoApi_('contacts/' + encodeURIComponent(email));
+      if (g.code === 404) { skipped++; done[email] = 1; continue; }
+      const a = (g.data && g.data.attributes) || {};
+      if (a.FIRSTNAME || a.LASTNAME) { skipped++; done[email] = 1; continue; }
+      const u = brevoApi_('contacts/' + encodeURIComponent(email), 'put', { attributes: { FIRSTNAME: co } });
+      if (u.code >= 300) throw new Error(u.code + ' ' + JSON.stringify(u.data));
+      fixed++; done[email] = 1;
+    } catch (e) { failed++; console.log('補名失敗 ' + email + '：' + e.message); }
+  }
+  props.setProperty(doneKey, JSON.stringify(done));
+  const msg = '補上公司名 ' + fixed + '，原本已有姓名略過 ' + skipped + '，失敗 ' + failed + '，還沒跑到 ' + left;
+  console.log(msg);
+  return msg;
 }
