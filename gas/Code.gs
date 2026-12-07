@@ -1,0 +1,111 @@
+// 昇揚CRM 同步後端（Apps Script，綁定在「昇揚CRM」試算表）
+// 2026-12-07 修正：
+//  1. 同時同步時不會再產生重複列（加鎖＋一次寫入）
+//  2. 電話開頭是 + 不會再變成 #ERROR!（整張表用純文字格式寫入）
+//  3. 手機上改的資料以「更新時間」較新的為準，不會被舊資料蓋掉
+//  4. 刪除的客戶會真的從表格移除，不會再被加回來
+//  5. 建檔時間保留原本的，不會每次同步都被改掉
+
+const SHEET_NAME = '工作表1';
+const EDM_SHEET_NAME = 'EDM版本';
+const HEADER = ['id','姓名','職稱','公司','Email','電話','國家','產品','展覽來源','狀態','已發EDM','備註','建檔時間','更新時間'];
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function str_(v) {
+  return v === null || v === undefined ? '' : String(v);
+}
+
+function doPost(e) {
+  const data = JSON.parse(e.postData.contents);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  // ===== 同步客戶資料 =====
+  if (data.action === 'sync') {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(30000);
+    try {
+      const sheet = ss.getSheetByName(SHEET_NAME);
+      const rows = sheet.getDataRange().getValues();
+      const existing = {};   // id -> row（同一個 id 只留一筆，順便清掉舊的重複列）
+      const order = [];
+      rows.slice(1).forEach(function (r) {
+        const id = str_(r[0]).trim();
+        if (!id) return;
+        const row = HEADER.map(function (_, i) { return str_(r[i]); });
+        row[0] = id;
+        if (!existing[id]) order.push(id);
+        const old = existing[id];
+        if (!old || Number(row[13] || 0) >= Number(old[13] || 0)) existing[id] = row;
+      });
+
+      // 刪除
+      const deleted = {};
+      (data.deletedIds || []).forEach(function (id) { deleted[str_(id)] = true; delete existing[str_(id)]; });
+
+      // 新增／更新：較新的（更新時間較大）才覆蓋
+      (data.contacts || []).forEach(function (c) {
+        const id = str_(c.id).trim();
+        if (!id || deleted[id]) return;
+        const old = existing[id];
+        const upd = Number(c.updated || 0);
+        if (old && Number(old[13] || 0) > upd) return;
+        const created = old && old[12] ? old[12]
+          : (c.created ? new Date(Number(c.created)).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' }) : '');
+        existing[id] = [id, str_(c.name), str_(c.title), str_(c.company), str_(c.email), str_(c.phone), str_(c.country),
+          str_(c.product), str_(c.expo), str_(c.status || 'new'), c.edmSent ? '是' : '否', str_(c.notes), created, String(upd || (old ? old[13] : '') || '')];
+        if (!old) order.push(id);
+      });
+
+      const out = [HEADER];
+      order.forEach(function (id) { if (existing[id]) out.push(existing[id]); });
+
+      sheet.clearContents();
+      const range = sheet.getRange(1, 1, out.length, HEADER.length);
+      range.setNumberFormat('@');   // 純文字，+886… 不會被當成公式
+      range.setValues(out);
+      SpreadsheetApp.flush();
+      return json_({ ok: true, count: out.length - 1 });
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
+  // ===== 同步 EDM 版本 =====
+  if (data.action === 'syncEdm') {
+    let edmSheet = ss.getSheetByName(EDM_SHEET_NAME);
+    if (!edmSheet) edmSheet = ss.insertSheet(EDM_SHEET_NAME);
+    const out = [['id','name','desc','html','updated']];
+    (data.templates || []).forEach(function (t) {
+      out.push([str_(t.id), str_(t.name), str_(t.desc), str_(t.html), str_(t.updated)]);
+    });
+    edmSheet.clearContents();
+    const range = edmSheet.getRange(1, 1, out.length, 5);
+    range.setNumberFormat('@');
+    range.setValues(out);
+    return json_({ ok: true });
+  }
+
+  // ===== 載入 EDM 版本 =====
+  if (data.action === 'loadEdm') {
+    const edmSheet = ss.getSheetByName(EDM_SHEET_NAME);
+    if (!edmSheet) return json_({ ok: true, templates: [] });
+    const rows = edmSheet.getDataRange().getValues();
+    if (rows.length < 2) return json_({ ok: true, templates: [] });
+    const templates = rows.slice(1).filter(function (r) { return r[0]; }).map(function (r) {
+      return { id: str_(r[0]), name: r[1], desc: r[2], html: r[3], updated: r[4] };
+    });
+    return json_({ ok: true, templates: templates });
+  }
+
+  return json_({ ok: false, error: 'unknown action' });
+}
+
+function doGet(e) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAME);
+  const rows = sheet.getDataRange().getDisplayValues();   // 一律回傳文字，id 不會變成數字
+  return json_({ ok: true, rows: rows });
+}
