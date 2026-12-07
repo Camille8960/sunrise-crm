@@ -43,6 +43,9 @@ header{background:linear-gradient(135deg,#c0392b 0%,#96281b 40%,#4a1a6b 100%);pa
 .ctags{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap;}
 .tag{font-size:11px;padding:2px 7px;border-radius:4px;font-weight:500;}
 .tag-expo{background:var(--gold-dim);color:#8a6000;border:1px solid rgba(240,192,64,.3);}
+.citem.noemail{background:#fff1ef;border-left:3px solid #d9534f;}.citem.noemail.active{background:#ffe3df;}.citem.emailcheck{background:#fff8ec;border-left:3px solid #e69500;}
+.tag-expo-warn{background:#fde2df;color:#b42318;border:1px solid #f4b4ad;}.tag-warn{background:#d9534f;color:#fff;}.tag-check{background:#e69500;color:#fff;}
+.icard.warn{border-color:#d9534f;background:#fff6f5;}.icard.check{border-color:#e69500;background:#fffaf0;}
 .tag-sent{background:rgba(30,132,73,.1);color:var(--green);border:1px solid rgba(30,132,73,.2);}
 .tag-follow{background:rgba(36,113,163,.1);color:var(--blue);border:1px solid rgba(36,113,163,.2);}
 .tag-closed{background:rgba(74,26,107,.1);color:var(--forest2);border:1px solid rgba(74,26,107,.2);}
@@ -192,6 +195,7 @@ header{background:linear-gradient(135deg,#c0392b 0%,#96281b 40%,#4a1a6b 100%);pa
         <button class="fbtn" data-filter="follow">跟進中</button>
         <button class="fbtn" data-filter="sent">已發EDM</button>
         <button class="fbtn" data-filter="closed">已成交</button>
+        <button class="fbtn" data-filter="noemail" style="color:#b42318">⚠ 缺 Email</button>
       </div>
       <select class="expo-sel" id="expo-filter" onchange="filterByExpo(this.value)"><option value="">📍 所有展覽來源</option></select>
     </div>
@@ -291,10 +295,11 @@ var edmEditingId=null,sendEdmContactId=null,sendEdmChosenId=null;
 document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click',function(){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});t.classList.add('active');document.querySelectorAll('.panel-view').forEach(function(p){p.classList.remove('show');});document.getElementById('tab-'+t.dataset.tab).classList.add('show');if(t.dataset.tab==='edm')renderEdmList();});});
 function getExpoList(){var a=contacts.map(function(c){return c.expo;}).filter(Boolean);var b=JSON.parse(localStorage.getItem('crm_expo_list')||'[]');var m=[...new Set([...b,...a])].sort();localStorage.setItem('crm_expo_list',JSON.stringify(m));return m;}
 function addExpoToList(e){if(!e)return;var l=getExpoList();if(!l.includes(e)){l.push(e);l.sort();localStorage.setItem('crm_expo_list',JSON.stringify(l));}}
+function emailState(c){if(!(c.email||'').trim())return 'missing';var m=(c.notes||'').match(/⚠ AI 不確定欄位：([^\n]*)/);if(m&&/email/i.test(m[1]))return 'check';return '';}
 function renderList(){
   var q=document.getElementById('search-input').value.toLowerCase();
-  var filtered=contacts.filter(function(c){return(!q||[c.name,c.company,c.email,c.expo].join(' ').toLowerCase().includes(q))&&(currentFilter==='all'||c.status===currentFilter||(currentFilter==='sent'&&c.edmSent))&&(!currentExpoFilter||c.expo===currentExpoFilter);});
-  document.getElementById('contact-list').innerHTML=filtered.map(function(c){return '<button class="citem'+(c.id===activeId?' active':'')+'" onclick="selectContact(\''+c.id+'\')"><div class="avatar">'+(c.name||'?')[0]+'</div><div class="cmeta"><div class="cname">'+(c.name||'（未知）')+'</div><div class="cco">'+(c.company||'—')+'</div><div class="ctags">'+(c.expo?'<span class="tag tag-expo">'+c.expo+'</span>':'')+(c.edmSent?'<span class="tag tag-sent">已發EDM</span>':'')+(c.status==='follow'?'<span class="tag tag-follow">跟進中</span>':'')+(c.status==='closed'?'<span class="tag tag-closed">已成交</span>':'')+'</div></div></button>';}).join('')||'<div style="padding:22px;text-align:center;color:var(--text-dim);font-size:13px">無符合結果</div>';
+  var filtered=contacts.filter(function(c){return(!q||[c.name,c.company,c.email,c.expo].join(' ').toLowerCase().includes(q))&&(currentFilter==='all'||c.status===currentFilter||(currentFilter==='sent'&&c.edmSent)||(currentFilter==='noemail'&&emailState(c)))&&(!currentExpoFilter||c.expo===currentExpoFilter);});
+  document.getElementById('contact-list').innerHTML=filtered.map(function(c){var es=emailState(c);return '<button class="citem'+(c.id===activeId?' active':'')+(es==='missing'?' noemail':es==='check'?' emailcheck':'')+'" onclick="selectContact(\''+c.id+'\')"><div class="avatar">'+(c.name||'?')[0]+'</div><div class="cmeta"><div class="cname">'+(c.name||'（未知）')+'</div><div class="cco">'+(c.company||'—')+'</div><div class="ctags">'+(c.expo?'<span class="tag '+(es==='missing'?'tag-expo-warn':'tag-expo')+'">'+c.expo+'</span>':'')+(es==='missing'?'<span class="tag tag-warn">⚠ 缺 Email</span>':es==='check'?'<span class="tag tag-check">⚠ Email 待確認</span>':'')+(c.edmSent?'<span class="tag tag-sent">已發EDM</span>':'')+(c.status==='follow'?'<span class="tag tag-follow">跟進中</span>':'')+(c.status==='closed'?'<span class="tag tag-closed">已成交</span>':'')+'</div></div></button>';}).join('')||'<div style="padding:22px;text-align:center;color:var(--text-dim);font-size:13px">無符合結果</div>';
   document.getElementById('total-count').textContent=contacts.length+' 位客戶';
   updateExpoFilter();
 }
@@ -309,7 +314,7 @@ function renderDetail(c){
   '<div class="icard"><div class="ilabel">姓名</div><input class="efield" value="'+esc(c.name)+'" onblur="upd(\''+c.id+'\',\'name\',this.value)" placeholder="姓名"></div>'+
   '<div class="icard"><div class="ilabel">職稱</div><input class="efield" value="'+esc(c.title)+'" onblur="upd(\''+c.id+'\',\'title\',this.value)" placeholder="職稱"></div>'+
   '<div class="icard full"><div class="ilabel">公司</div><input class="efield" value="'+esc(c.company)+'" onblur="upd(\''+c.id+'\',\'company\',this.value)" placeholder="公司名稱"></div>'+
-  '<div class="icard"><div class="ilabel">Email</div><input class="efield" value="'+esc(c.email)+'" onblur="upd(\''+c.id+'\',\'email\',this.value)" placeholder="Email"></div>'+
+  (function(){var es=emailState(c);return '<div class="icard'+(es==='missing'?' warn':es==='check'?' check':'')+'"><div class="ilabel">Email'+(es==='missing'?' <span style="color:#b42318">⚠ 名片沒讀到，請補上</span>':es==='check'?' <span style="color:#b26a00">⚠ AI 不確定，請核對名片</span>':'')+'</div><input class="efield" value="'+esc(c.email)+'" onblur="updEmail(\''+c.id+'\',this.value)" placeholder="Email"></div>';})()+
   '<div class="icard"><div class="ilabel">電話</div><input class="efield" value="'+esc(c.phone)+'" onblur="upd(\''+c.id+'\',\'phone\',this.value)" placeholder="電話"></div>'+
   '<div class="icard"><div class="ilabel">展覽來源</div><div class="expo-combo" id="ec-'+c.id+'"><input value="'+esc(c.expo)+'" placeholder="Cybersec Asia 2026" oninput="filterExpoDd(\''+c.id+'\',this.value)" onfocus="showExpoDd(\''+c.id+'\',this.value)" onblur="hideExpoDd(\''+c.id+'\',this)" autocomplete="off"><div class="expo-dropdown" id="ed-'+c.id+'">'+expoList.map(function(e){return '<div class="expo-opt" onmousedown="pickExpo(\''+c.id+'\',\''+e.replace(/'/g,"\\'")+'\')">'+e+'</div>';}).join('')+'</div></div></div>'+
   '<div class="icard"><div class="ilabel">跟進狀態</div><select class="eselect" onchange="upd(\''+c.id+'\',\'status\',this.value)"><option value="new"'+(c.status==='new'?' selected':'')+'>新客戶</option><option value="follow"'+(c.status==='follow'?' selected':'')+'>跟進中</option><option value="closed"'+(c.status==='closed'?' selected':'')+'>已成交</option><option value="cold"'+(c.status==='cold'?' selected':'')+'>暫緩</option></select></div>'+
@@ -324,6 +329,7 @@ function showExpoDd(id,v){filterExpoDd(id,v);var dd=document.getElementById('ed-
 function filterExpoDd(id,v){var dd=document.getElementById('ed-'+id);if(!dd)return;var f=v?getExpoList().filter(function(e){return e.toLowerCase().includes(v.toLowerCase());}):getExpoList();dd.innerHTML=f.map(function(e){return '<div class="expo-opt" onmousedown="pickExpo(\''+id+'\',\''+e.replace(/'/g,"\\'")+'\')">'+e+'</div>';}).join('');dd.classList.toggle('show',f.length>0);}
 function hideExpoDd(id,input){setTimeout(function(){var dd=document.getElementById('ed-'+id);if(dd)dd.classList.remove('show');upd(id,'expo',input.value);addExpoToList(input.value);},200);}
 function pickExpo(id,v){var ci=document.getElementById('ec-'+id);if(ci)ci.querySelector('input').value=v;var dd=document.getElementById('ed-'+id);if(dd)dd.classList.remove('show');upd(id,'expo',v);addExpoToList(v);}
+function updEmail(id,v){var c=contacts.find(function(x){return x.id===id;});if(!c)return;v=(v||'').trim();var changed=v!==(c.email||'');if(v&&(changed||document.activeElement)){c.notes=(c.notes||'').replace(/⚠ AI 不確定欄位：([^\n]*)/,function(_,f){var r=f.split('、').filter(function(x){return !/email/i.test(x);});return r.length?'⚠ AI 不確定欄位：'+r.join('、'):'';}).replace(/\n{2,}/g,'\n').trim();}c.email=v;save();renderList();var cur=contacts.find(function(x){return x.id===activeId;});if(cur&&cur.id===id)renderDetail(cur);debouncedSync();}
 function upd(id,f,v){var c=contacts.find(function(x){return x.id===id;});if(!c)return;c[f]=v;save();renderList();debouncedSync();}
 function saveNote(id){var c=contacts.find(function(x){return x.id===id;});if(!c)return;c.notes=document.getElementById('notes-'+id).value;save();toast('備註已儲存');debouncedSync();}
 function deleteContact(id){if(!confirm('確定刪除？'))return;contacts=contacts.filter(function(x){return x.id!==id;});activeId=null;save();renderList();document.getElementById('contact-empty').style.display='flex';document.getElementById('contact-detail').innerHTML='';debouncedSync();}
