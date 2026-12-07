@@ -6,6 +6,7 @@
 //  4. 刪除的客戶會真的從表格移除，不會再被加回來
 //  5. 建檔時間保留原本的，不會每次同步都被改掉
 //  7. 刪除紀錄存在後端，手機與電腦都會跟著刪，不會被加回來
+//  8. 同步完自動把新客戶加進 Brevo（BrevoAuto.gs）
 //  6. 保留 O 欄（BrevoSync.gs 寫的 Brevo 同步狀態），同步時不會被清掉
 
 const SHEET_NAME = '工作表1';
@@ -98,10 +99,14 @@ function doPost(e) {
       range.setNumberFormat('@');   // 純文字，+886… 不會被當成公式
       range.setValues(out);
       SpreadsheetApp.flush();
-      return json_({ ok: true, count: out.length - 1 });
+      var syncCount = out.length - 1;
     } finally {
       lock.releaseLock();
     }
+    // 新客戶自動加進 Brevo「CRM-展覽名稱」名單（BrevoAuto.gs）
+    let brevo = '';
+    try { brevo = syncNewContactsToBrevo(); } catch (err) { brevo = '失敗：' + err.message; }
+    return json_({ ok: true, count: syncCount, brevo: brevo });
   }
 
   // ===== 同步 EDM 版本 =====
