@@ -16,7 +16,24 @@ function json_(obj) {
 }
 
 function str_(v) {
-  return v === null || v === undefined ? '' : String(v);
+  if (v === null || v === undefined) return '';
+  if (v instanceof Date) return fmtTime_(v);
+  return String(v);
+}
+
+// 把日期統一成「2026/12/7 下午 1:53:08」這種台灣格式
+function fmtTime_(d) {
+  return d.toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' });
+}
+
+// 修正之前被存成英文長格式的建檔時間（Mon Dec 07 2026 13:53:08 GMT+0800 ...）
+function fixCreated_(v) {
+  const s = str_(v);
+  if (/GMT[+-]\d{4}/.test(s)) {
+    const d = new Date(s.replace(/\s*\(.*\)\s*$/, ''));
+    if (!isNaN(d.getTime())) return fmtTime_(d);
+  }
+  return s;
 }
 
 function doPost(e) {
@@ -39,6 +56,7 @@ function doPost(e) {
         if (!id) return;
         const row = HEADER.map(function (_, i) { return str_(r[i]); });
         row[0] = id;
+        row[12] = fixCreated_(r[12]);
         if (!existing[id]) order.push(id);
         if (str_(r[14])) syncCol[id] = str_(r[14]);
         const old = existing[id];
@@ -56,7 +74,7 @@ function doPost(e) {
         const old = existing[id];
         const upd = Number(c.updated || 0);
         if (old && Number(old[13] || 0) > upd) return;
-        const created = old && old[12] ? old[12]
+        const created = old && old[12] ? fixCreated_(old[12])
           : (c.created ? new Date(Number(c.created)).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' }) : '');
         existing[id] = [id, str_(c.name), str_(c.title), str_(c.company), str_(c.email), str_(c.phone), str_(c.country),
           str_(c.product), str_(c.expo), str_(c.status || 'new'), c.edmSent ? '是' : '否', str_(c.notes), created, String(upd || (old ? old[13] : '') || '')];
