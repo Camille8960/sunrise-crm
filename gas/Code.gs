@@ -5,6 +5,7 @@
 //  3. 手機上改的資料以「更新時間」較新的為準，不會被舊資料蓋掉
 //  4. 刪除的客戶會真的從表格移除，不會再被加回來
 //  5. 建檔時間保留原本的，不會每次同步都被改掉
+//  6. 保留 O 欄（BrevoSync.gs 寫的 Brevo 同步狀態），同步時不會被清掉
 
 const SHEET_NAME = '工作表1';
 const EDM_SHEET_NAME = 'EDM版本';
@@ -29,6 +30,8 @@ function doPost(e) {
     try {
       const sheet = ss.getSheetByName(SHEET_NAME);
       const rows = sheet.getDataRange().getValues();
+      const syncHeader = rows.length ? str_(rows[0][14]) : '';
+      const syncCol = {};    // id -> O 欄 Brevo 同步狀態
       const existing = {};   // id -> row（同一個 id 只留一筆，順便清掉舊的重複列）
       const order = [];
       rows.slice(1).forEach(function (r) {
@@ -37,6 +40,7 @@ function doPost(e) {
         const row = HEADER.map(function (_, i) { return str_(r[i]); });
         row[0] = id;
         if (!existing[id]) order.push(id);
+        if (str_(r[14])) syncCol[id] = str_(r[14]);
         const old = existing[id];
         if (!old || Number(row[13] || 0) >= Number(old[13] || 0)) existing[id] = row;
       });
@@ -59,11 +63,11 @@ function doPost(e) {
         if (!old) order.push(id);
       });
 
-      const out = [HEADER];
-      order.forEach(function (id) { if (existing[id]) out.push(existing[id]); });
+      const out = [HEADER.concat([syncHeader])];
+      order.forEach(function (id) { if (existing[id]) out.push(existing[id].concat([syncCol[id] || ''])); });
 
       sheet.clearContents();
-      const range = sheet.getRange(1, 1, out.length, HEADER.length);
+      const range = sheet.getRange(1, 1, out.length, HEADER.length + 1);
       range.setNumberFormat('@');   // 純文字，+886… 不會被當成公式
       range.setValues(out);
       SpreadsheetApp.flush();
