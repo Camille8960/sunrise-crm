@@ -8,9 +8,12 @@ const BREVO_AUTO_DONE_KEY = 'BREVO_AUTO_DONE';     // 已處理過的 email
 const BREVO_AUTO_LISTS_KEY = 'BREVO_AUTO_LISTS';   // 名單名稱 -> 名單 id
 const BREVO_AUTO_FOLDER = 'CRM 名片';
 const BREVO_AUTO_MAX_PER_RUN = 60;                 // 每次最多處理幾筆，避免同步太久
+// 特定展覽用自己的 Brevo 資料夾（名單名稱＝資料夾名稱）
+const BREVO_AUTO_SPECIAL = { 'Meet Taipei 新創展': 'Meet Taipei 新創展', '花博新創展': 'Meet Taipei 新創展', 'Meet Taipei': 'Meet Taipei 新創展' };
 
 function brevoAutoListName_(expo) {
   let e = String(expo || '').trim();
+  if (BREVO_AUTO_SPECIAL[e]) return BREVO_AUTO_SPECIAL[e];
   if (!e || e === '-') e = '未分類';
   if (e === 'AI wave') e = 'AI wave Taiwan';
   if (e === '公會') e = 'Association';
@@ -41,13 +44,19 @@ function brevoAutoListId_(name, lists, props) {
     if (lists[name] || ls.length < 50) break;
   }
   if (!lists[name]) {
-    let folderId = lists['__folder__'];
+    const special = Object.keys(BREVO_AUTO_SPECIAL).some(function (k) { return BREVO_AUTO_SPECIAL[k] === name; });
+    const fname = special ? name : BREVO_AUTO_FOLDER;
+    const fkey = special ? '__folder__' + fname : '__folder__';
+    let folderId = lists[fkey];
     if (!folderId) {
-      const f = brevoApi_('contacts/folders?limit=50&offset=0');
-      const fs = (f.data && f.data.folders) || [];
-      for (let i = 0; i < fs.length; i++) if (fs[i].name === BREVO_AUTO_FOLDER) folderId = fs[i].id;
-      if (!folderId) folderId = brevoApi_('contacts/folders', 'post', { name: BREVO_AUTO_FOLDER }).data.id;
-      lists['__folder__'] = folderId;
+      for (let off = 0; off < 500 && !folderId; off += 50) {
+        const f = brevoApi_('contacts/folders?limit=50&offset=' + off);
+        const fs = (f.data && f.data.folders) || [];
+        for (let i = 0; i < fs.length; i++) if (fs[i].name === fname) folderId = fs[i].id;
+        if (fs.length < 50) break;
+      }
+      if (!folderId) folderId = brevoApi_('contacts/folders', 'post', { name: fname }).data.id;
+      lists[fkey] = folderId;
     }
     const c = brevoApi_('contacts/lists', 'post', { name: name, folderId: folderId });
     if (!c.data || !c.data.id) throw new Error('建立名單失敗：' + name + ' ' + JSON.stringify(c.data));
@@ -58,7 +67,9 @@ function brevoAutoListId_(name, lists, props) {
 }
 
 // 主程式：可以在編輯器手動執行，也會在每次 CRM 同步後自動執行
-function syncNewContactsToBrevo() {
+function syncNewContactsToBrevo(maxPerRun) {
+  const max = Number(maxPerRun) || BREVO_AUTO_MAX_PER_RUN;
+  const t0 = Date.now();
   const props = PropertiesService.getScriptProperties();
   const done = JSON.parse(props.getProperty(BREVO_AUTO_DONE_KEY) || '{}');
   const lists = JSON.parse(props.getProperty(BREVO_AUTO_LISTS_KEY) || '{}');
@@ -66,7 +77,7 @@ function syncNewContactsToBrevo() {
   const h = rows[0];
   const iEmail = h.indexOf('Email'), iName = h.indexOf('姓名'), iCo = h.indexOf('公司'), iExpo = h.indexOf('展覽來源');
   let n = 0, added = 0, created = 0, failed = 0;
-  for (let r = 1; r < rows.length && n < BREVO_AUTO_MAX_PER_RUN; r++) {
+  for (let r = 1; r < rows.length && n < max && Date.now() - t0 < 300000; r++) {
     const email = String(rows[r][iEmail] || '').trim().toLowerCase();
     if (!email || email.indexOf('@') < 1) continue;
     const listName = brevoAutoListName_(rows[r][iExpo]);
@@ -95,4 +106,9 @@ function syncNewContactsToBrevo() {
   const msg = '新建聯絡人 ' + created + '，加入名單 ' + added + '，失敗 ' + failed;
   console.log(msg);
   return msg;
+}
+
+// 大量補匯（例如一次匯入整份展商名單）：在編輯器選這個執行，最多跑 5 分鐘，沒跑完再按一次
+function brevoBackfillAll() {
+  return syncNewContactsToBrevo(5000);
 }
